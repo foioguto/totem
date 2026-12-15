@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#053879">
+    <title>Sebrae Conecta | Sebrae Piauí</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="wordmark"><span class="wordmark-sebrae">Sebrae</span><span>Conecta</span></div>
+        <nav class="mode-switch" aria-label="Telas da demonstração">
+          <button type="button" data-mode="kiosk" aria-pressed="true">Totem</button>
+          <button type="button" data-mode="staff" aria-pressed="false">Recepção</button>
+        </nav>
+      </div>
+    </header>
+    <main id="app" class="app" tabindex="-1">
+      <noscript><p class="panel">Ative o JavaScript para usar a demonstração do Sebrae Conecta.</p></noscript>
+    </main>
+    <footer class="footer"><span>Sebrae Piauí</span><span>Sebrae Next · Ambiente de demonstração</span></footer>
+    <p id="announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
+  </body>
+</html>
