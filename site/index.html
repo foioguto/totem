@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#053879">
+    <meta name="theme-color" content="#0c2342">
     <title>Sebrae Conecta | Sebrae Piauí</title>
     <link rel="stylesheet" href="./styles.css">
     <script type="module" src="./app.mjs"></script>
@@ -11,17 +11,39 @@
   <body>
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="wordmark"><span class="wordmark-sebrae">Sebrae</span><span>Conecta</span></div>
-        <nav class="mode-switch" aria-label="Telas da demonstração">
-          <button type="button" data-mode="kiosk" aria-pressed="true">Totem</button>
+        <div class="brand"><strong>Sebrae</strong> Conecta</div>
+        <nav class="mode-switch tabs" aria-label="Visão da demonstração">
+          <button type="button" data-mode="presentation" aria-pressed="true">Apresentação</button>
+          <button type="button" data-mode="kiosk" aria-pressed="false">Totem</button>
           <button type="button" data-mode="staff" aria-pressed="false">Recepção</button>
         </nav>
       </div>
     </header>
-    <main id="app" class="app" tabindex="-1">
-      <noscript><p class="panel">Ative o JavaScript para usar a demonstração do Sebrae Conecta.</p></noscript>
+    <main id="app" class="layout">
+      <header class="overview">
+        <div><h1>Demonstração de atendimento</h1><p>Veja como o pedido do visitante aparece na recepção.</p></div>
+        <button type="button" class="btn quiet" data-action="ASK_RESET">Reiniciar demo</button>
+      </header>
+      <div id="reset-confirm" class="reset-confirm" hidden>
+        <p>Reiniciar a sessão de demonstração e limpar as visitas?</p>
+        <div class="actions">
+          <button type="button" class="btn" data-action="CANCEL_RESET">Cancelar</button>
+          <button type="button" class="btn primary" data-action="RESET">Reiniciar</button>
+        </div>
+      </div>
+      <div class="boards">
+        <section class="board visitor" aria-labelledby="visitor-label">
+          <header class="board-top"><span class="letter" aria-hidden="true">T</span><h2 id="visitor-label">Totem</h2><p>Visão do visitante</p></header>
+          <div class="board-inner" id="visitor"></div>
+        </section>
+        <section class="board staff" aria-labelledby="staff-label">
+          <header class="board-top"><span class="letter" aria-hidden="true">R</span><h2 id="staff-label">Recepção</h2><p>Visão da equipe</p></header>
+          <div class="board-inner" id="staff"></div>
+        </section>
+      </div>
+      <noscript><p>Ative o JavaScript para usar a demonstração do Sebrae Conecta.</p></noscript>
+      <p class="presenter-footer">Sebrae Next · Dados e trajetos de demonstração</p>
+      <p id="announcement" class="sr" role="status" aria-atomic="true"></p>
     </main>
-    <footer class="footer"><span>Sebrae Piauí</span><span>Sebrae Next · Ambiente de demonstração</span></footer>
-    <p id="announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
   </body>
 </html>
