@@ -9,7 +9,7 @@ const browser = process.env.SEBRAE_BROWSER || (existsSync(edge) ? edge : 'chromi
 const source = fileURLToPath(new URL('../dist/index.html', import.meta.url));
 const profile = mkdtempSync(join(dirname(source), '.browser-smoke-'));
 
-function scenario() {
+async function scenario() {
   const query = selector => {
     const element = document.querySelector(selector);
     if (!element) throw new Error(`Controle ausente: ${selector}`);
@@ -33,36 +33,56 @@ function scenario() {
     fill('#visitor-name', name);
     fill('#visit-service', 'mei');
     submit();
-    expectText('#screen-title', 'Aguarde na recepção');
+    expectText('#screen-title', 'Aguarde perto da recepção');
   };
 
   try {
+    const totem = query('.board.visitor');
+    const reception = query('.board.staff');
+    const left = totem.getBoundingClientRect();
+    const right = reception.getBoundingClientRect();
+    if (query('[data-mode="presentation"]').getAttribute('aria-pressed') !== 'true') {
+      throw new Error('A demo deve abrir em Apresentação');
+    }
+    if (window.innerWidth > 950 ? right.left < left.right || right.top !== left.top : right.top < left.bottom) {
+      throw new Error('O layout não organizou Totem e Recepção conforme a largura da tela');
+    }
     spontaneous('<Visitante teste>');
-    mode('staff');
-    expectText('.queue-card', '<Visitante teste>');
+    expectText('.record', '<Visitante teste>');
+    expectText('.count', '1 pendente');
     action('NOTIFY');
-    expectText('.queue-card', 'Setor notificado');
+    expectText('.record', 'Setor avisado');
+    expectText('.notice', 'Setor avisado');
     action('APPROVE');
-    mode('kiosk');
-    expectText('#screen-title', 'Sua visita foi autorizada');
-    expectText('.destination', 'Balcão 01');
+    expectText('#screen-title', 'Visita autorizada');
+    expectText('[aria-current="step"]', 'Orientação');
+    expectText('.route-destination', 'Balcão 01');
+    expectText('.count', '0 pendentes');
+    if (!document.activeElement.matches('.record')) throw new Error('A decisão deve manter o foco na recepção');
     action('GO_HOME');
-    if (query('#app').textContent.includes('<Visitante teste>')) throw new Error('Nome exposto no início');
+    if (totem.textContent.includes('<Visitante teste>')) throw new Error('Nome exposto no início do totem');
 
     mode('staff');
+    if (!totem.hidden || reception.hidden) throw new Error('O modo Recepção deve exibir apenas o painel');
     action('ENTER');
-    expectText('.queue-card', 'Entrada registrada');
+    expectText('.record', 'Entrada registrada');
     action('FINISH');
-    expectText('.queue-card', 'Saída registrada');
+    expectText('.history .record', 'Saída registrada');
+    if (query('.invite').open) throw new Error('O convite deve começar recolhido');
+    click('.invite summary');
     const qr = query('.invite img');
     if (!qr.src.startsWith('data:image/png;base64,')) throw new Error('Imagem do QR não está embutida');
+    await qr.decode();
+    if (!qr.naturalWidth) throw new Error('Imagem do QR não foi decodificada');
+    expectText('.invite code', 'SC-2026');
 
     mode('kiosk');
+    if (!reception.hidden || totem.hidden) throw new Error('O modo Totem deve exibir apenas a visão do visitante');
     spontaneous('Outro visitante');
-    mode('staff');
+    mode('presentation');
+    if (reception.hidden || totem.hidden || !query('.invite').open) throw new Error('A troca de modo deve preservar o convite aberto');
     action('DECLINE');
-    mode('kiosk');
-    expectText('#screen-title', 'Vamos ajudar no balcão');
+    expectText('#screen-title', 'Procure o balcão');
     action('GO_HOME');
 
     action('OPEN_SCHEDULED');
@@ -72,7 +92,8 @@ function scenario() {
     fill('#visit-code', 'SC-2026');
     submit();
     expectText('#screen-title', 'Chegada registrada');
-    expectText('.destination', 'Sala 02');
+    expectText('.route-destination', 'Sala 02');
+    expectText('.record .pill', 'Entrada registrada');
     action('GO_HOME');
     action('OPEN_SCHEDULED');
     fill('#visit-code', 'SC-2026');
@@ -81,15 +102,14 @@ function scenario() {
     action('OPEN_HELP');
     expectText('#screen-title', 'Procure a recepção');
 
-    mode('staff');
     action('ASK_RESET');
     action('CANCEL_RESET');
-    query('.queue-card');
+    query('.record');
     action('ASK_RESET');
     action('RESET');
-    query('.empty-queue');
-    mode('kiosk');
-    expectText('#screen-title', 'Boas-vindas');
+    query('.empty');
+    if (query('.invite').open) throw new Error('O reinício deve recolher o convite');
+    expectText('#screen-title', 'Como podemos ajudar?');
     document.body.dataset.smoke = 'passed';
   } catch (error) {
     document.body.dataset.smoke = 'failed';
@@ -104,7 +124,7 @@ try {
   const html = readFileSync(source, 'utf8');
   const harness = join(profile, 'smoke.html');
   writeFileSync(harness, html.replace('</body>', `<script type="module">(${scenario.toString()})();</script></body>`));
-  for (const size of ['768,1024', '412,888']) {
+  for (const size of ['1440,900', '1366,768', '768,1024', '412,888']) {
     const result = spawnSync(browser, [
       '--headless=new', '--disable-background-networking', '--disable-extensions', '--disable-gpu',
       '--no-first-run', `--window-size=${size}`, `--user-data-dir=${join(profile, `profile-${size}`)}`,

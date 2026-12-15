@@ -1,6 +1,6 @@
 # Sebrae Conecta
 
-Protótipo web de recepção do Sebrae-PI para a apresentação do Sebrae Next. Priorize os dois percursos completos, a legibilidade no tablet e um ensaio offline.
+Protótipo web de recepção do Sebrae-PI para a apresentação do Sebrae Next. Priorize os dois percursos completos e a legibilidade em projeção. O modo Apresentação exibe Totem e Recepção lado a lado no PC.
 
 ## Regras de produto
 
@@ -15,5 +15,5 @@ Protótipo web de recepção do Sebrae-PI para a apresentação do Sebrae Next. 
 - Trabalhe em escopo definido e comunique arquivos sob sua responsabilidade. Preserve mudanças paralelas e relate qualquer dependência entre tarefas.
 - Abra `feature/*` a partir de `develop`. Integre em `develop` após revisão e testes. Use `release/*` para estabilizar e integre em `main`. Correções urgentes saem de `main` via `hotfix/*` e voltam para `develop`.
 - Mantenha o front-end estático e os recursos locais. Prefira APIs e componentes existentes. Valide a execução offline antes de adicionar dependências.
-- Rode `node --test` na raiz. Confira também os dois fluxos completos, recusa, código inválido e reinício no tablet ou em um navegador de teste.
+- Rode `node --test` na raiz. Confira também o leiaute lado a lado no PC, os dois fluxos completos, encaminhamento ao balcão, código inválido e reinício com `node scripts/browser-smoke.mjs` após o build.
 - Relate evidências e limitações. Identifique com clareza testes executados, ambientes e integrações apenas documentadas.

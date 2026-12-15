@@ -1,20 +1,26 @@
 import { DEMO_CODE, SERVICES, initialState, reducer } from './visits.mjs';
 
 const app = document.querySelector('#app');
-const announcement = document.querySelector('#announcement');
+const boards = app.querySelector('.boards');
+const visitor = app.querySelector('#visitor');
+const reception = app.querySelector('#staff');
+const announcement = app.querySelector('#announcement');
+const confirmation = app.querySelector('#reset-confirm');
+const modes = document.querySelector('.mode-switch');
 const servicesById = new Map(SERVICES.map(service => [service.id, service]));
 const timeFormatter = new Intl.DateTimeFormat('pt-BR', {
   hour: '2-digit', minute: '2-digit', timeZone: 'America/Fortaleza',
 });
 
 const statuses = {
-  pending: 'Aguardando recepção', notified: 'Setor notificado', approved: 'Acesso autorizado',
-  declined: 'Atendimento no balcão', entered: 'Entrada registrada', finished: 'Saída registrada',
+  pending: 'Aguardando decisão', notified: 'Setor avisado', approved: 'Visita autorizada',
+  declined: 'Encaminhada ao balcão', entered: 'Entrada registrada', finished: 'Saída registrada',
 };
-let mode = 'kiosk';
+const decisionStatuses = new Set(['pending', 'notified']);
+const finishedStatuses = new Set(['finished', 'declined']);
+let mode = 'presentation';
 let state = initialState();
 let drafts = emptyDrafts();
-let confirmingReset = false;
 
 function emptyDrafts() {
   return { name: '', serviceId: '', code: '' };
@@ -27,96 +33,102 @@ function escapeHtml(value) {
 }
 
 function action(label, type, variant = 'primary', id = '') {
-  return `<button type="button" class="button button-${variant}" data-action="${type}"
-    ${id ? `data-visit-id="${escapeHtml(id)}"` : ''}>${label}</button>`;
+  return `<button type="button" class="btn ${variant}" data-action="${type}"${id ? ` data-visit-id="${escapeHtml(id)}"` : ''}>${label}</button>`;
 }
 
-function icon(name) {
-  return `<span class="icon icon-${name}" aria-hidden="true"></span>`;
-}
-
-function menuCard(label, copy, iconName, type) {
-  return `<button type="button" class="menu-card" data-action="${type}" aria-label="${label}">
-    <span class="menu-icon">${icon(iconName)}</span>
-    <span class="menu-copy"><strong>${label}</strong><span>${copy}</span></span>
-    <span class="card-arrow" aria-hidden="true">→</span>
+function choice(label, description, type) {
+  return `<button type="button" class="choice" data-action="${type}">
+    <strong>${label} <span class="choice-arrow" aria-hidden="true">→</span></strong>
+    <span>${description}</span>
   </button>`;
 }
 
-function home() {
-  return `<section class="hero" aria-labelledby="screen-title">
-    <div class="hero-content">
-      <p class="eyebrow">Recepção digital</p>
-      <h1 id="screen-title" tabindex="-1">Boas-vindas<br>ao Sebrae!</h1>
-      <p>Como podemos receber você hoje?</p>
-    </div>
-    <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-  </section>
-  <div class="menu-grid">
-    ${menuCard('Sem agendamento', 'Escolha o atendimento que procura.', 'arrival', 'OPEN_WALKIN')}
-    ${menuCard('Com agendamento', 'Confirme sua chegada com o convite.', 'calendar', 'OPEN_SCHEDULED')}
-  </div>
-  <div class="home-help">${action('Preciso de ajuda', 'OPEN_HELP', 'link')}</div>`;
+function progress(current) {
+  return `<ol class="journey" aria-label="Progresso da visita">
+    ${['Chegada', 'Confirmação', 'Orientação'].map((label, index) => {
+      const selected = index === current ? 'class="current" aria-current="step"' : '';
+      const selectedOrCompleted = index < current ? 'class="done"' : selected;
+      return `<li ${selectedOrCompleted}>${label}</li>`;
+    }).join('')}
+  </ol>`;
 }
 
-function kioskPage({ category, title, intro, content, controls }) {
-  return `<section class="panel journey" aria-labelledby="screen-title">
-    <div class="journey-head"><p class="eyebrow">${category}</p>
-      <h1 id="screen-title" tabindex="-1">${title}</h1>${intro ? `<p>${intro}</p>` : ''}</div>
-    ${content ?? ''}
-    ${controls ? `<div class="journey-actions">${controls}</div>` : ''}
-  </section>`;
+function kioskPage({ step, category, title, intro, content, controls }) {
+  return `${step == null ? '' : progress(step)}
+    <section aria-labelledby="screen-title">
+      <div class="stage">
+        <p class="caption">${category}</p>
+        <h3 id="screen-title" tabindex="-1">${title}</h3>
+        <p>${intro}</p>
+      </div>
+      ${content ?? ''}
+      ${controls ? `<div class="actions">${controls}</div>` : ''}
+    </section>`;
+}
+
+function home() {
+  return kioskPage({
+    step: 0, category: 'Recepção digital', title: 'Como podemos ajudar?',
+    intro: 'Escolha como você chegou ao Sebrae hoje.',
+    content: `<div class="choices">
+      ${choice('Sem agendamento', 'Escolha um serviço e solicite atendimento.', 'OPEN_WALKIN')}
+      ${choice('Com agendamento', 'Use o convite para confirmar sua chegada.', 'OPEN_SCHEDULED')}
+    </div>`,
+    controls: action('Preciso de ajuda', 'OPEN_HELP', 'quiet'),
+  });
 }
 
 function errorMessage() {
   return state.error ? `<p class="form-error" id="form-error">${escapeHtml(state.error)}</p>` : '';
 }
 
+function errorAttributes() {
+  return state.error ? 'aria-invalid="true" aria-describedby="form-error"' : '';
+}
+
 function walkin() {
   const options = SERVICES.map(service => `<option value="${escapeHtml(service.id)}"
     ${drafts.serviceId === service.id ? 'selected' : ''}>${escapeHtml(service.label)}</option>`).join('');
   return kioskPage({
-    category: 'Sem agendamento', title: 'Solicitar atendimento',
-    intro: 'Informe como podemos ajudar. A recepção vai acompanhar seu pedido.',
-    content: `<form class="form" data-form="walkin">
+    step: 0, category: 'Visita espontânea', title: 'Solicite atendimento',
+    intro: 'Escolha o serviço e envie seu pedido à recepção.',
+    content: `<form data-form="walkin">
       <div class="field"><label for="visitor-name">Nome para atendimento</label>
-        <input id="visitor-name" name="name" type="text" maxlength="80" value="${escapeHtml(drafts.name)}" autocomplete="off" required></div>
+        <input id="visitor-name" name="name" type="text" maxlength="80" value="${escapeHtml(drafts.name)}" autocomplete="off" required ${errorAttributes()}></div>
       <div class="field"><label for="visit-service">Atendimento</label>
-        <select id="visit-service" name="serviceId" required><option value="">Selecione uma opção</option>${options}</select></div>
+        <select id="visit-service" name="serviceId" required><option value="">Selecione um atendimento</option>${options}</select></div>
       ${errorMessage()}
-      <div class="form-actions"><button class="button button-primary" type="submit">Enviar solicitação</button>
-        ${action('Voltar ao início', 'GO_HOME', 'secondary')}</div>
+      <div class="form-actions"><button class="btn primary" type="submit">Enviar à recepção</button>
+        ${action('Voltar ao início', 'GO_HOME', 'quiet')}</div>
     </form>`,
   });
 }
 
 function scheduled() {
   return kioskPage({
-    category: 'Com agendamento', title: 'Confirme sua chegada',
-    intro: 'Informe o código escrito no convite ou use um leitor de QR compatível.',
-    content: `<form class="form" data-form="scheduled">
+    step: 0, category: 'Visita agendada', title: 'Confirme sua chegada',
+    intro: 'Digite o código que está abaixo do QR no convite ou use um leitor compatível.',
+    content: `<form data-form="scheduled">
       <div class="field"><label for="visit-code">Código do convite</label>
         <input id="visit-code" name="code" type="text" value="${escapeHtml(drafts.code)}" required
-          maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false"
-          ${state.error ? 'aria-invalid="true" aria-describedby="form-error"' : ''}></div>
+          maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" ${errorAttributes()}></div>
       ${errorMessage()}
-      <div class="form-actions"><button class="button button-primary" type="submit">Confirmar chegada</button>
-        ${action('Voltar ao início', 'GO_HOME', 'secondary')}</div>
-    </form>
-    <div class="form-help">${action('Preciso de ajuda com meu convite', 'OPEN_HELP', 'link')}</div>`,
+      <div class="form-actions"><button class="btn primary" type="submit">Confirmar chegada</button>
+        ${action('Preciso de ajuda', 'OPEN_HELP', 'quiet')}
+        ${action('Voltar ao início', 'GO_HOME', 'quiet')}</div>
+    </form>`,
   });
 }
 
 function waiting(visit) {
+  const notified = visit?.status === 'notified';
   return kioskPage({
-    category: 'Sem agendamento', title: 'Aguarde na recepção',
-    intro: visit?.status === 'notified'
-      ? 'O setor foi avisado. A recepção vai orientar você assim que houver uma resposta.'
-      : 'Seu pedido foi registrado. A recepção vai confirmar o atendimento com o setor.',
+    step: 1, category: 'Visita espontânea', title: 'Aguarde perto da recepção',
+    intro: 'A equipe recebeu sua solicitação.',
     content: `<div class="notice"><span class="notice-icon" aria-hidden="true">◷</span><div>
-      <strong>${visit?.status === 'notified' ? 'Setor notificado' : 'Solicitação recebida'}</strong>
-      <p>Você pode aguardar próximo ao balcão.</p></div></div>`,
-    controls: action('Voltar ao início', 'GO_HOME', 'secondary'),
+      <strong>${notified ? 'Setor avisado' : 'Aguardando decisão'}</strong>
+      <p>${notified ? 'A recepção está confirmando a disponibilidade.' : 'A equipe vai orientar o próximo passo.'}</p></div></div>`,
+    controls: action('Voltar ao início', 'GO_HOME', 'quiet'),
   });
 }
 
@@ -125,32 +137,30 @@ function route(visit) {
   if (!service) return help();
   const color = /^#[\da-f]{6}$/i.test(service.color) ? service.color : '#1858a8';
   return kioskPage({
-    category: visit.kind === 'scheduled' ? 'Visita agendada' : 'Visita espontânea',
-    title: visit.status === 'entered' ? 'Chegada registrada' : 'Sua visita foi autorizada',
-    intro: 'Siga a orientação da recepção para chegar ao seu atendimento.',
-    content: `<div class="destination" style="--route-accent: ${color}">
-      <span class="destination-arrow" aria-hidden="true">↗</span>
-      <div><span>Seu destino</span><strong>${escapeHtml(service.destination)}</strong>
-        <p>${escapeHtml(service.room)} · Sinalização ${escapeHtml(service.colorLabel.toLowerCase())}</p></div>
-    </div>
-    <ol class="route-steps">${service.steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ol>
-    <p class="route-note">Rota ilustrativa · Procure o balcão se precisar de apoio.</p>`,
+    step: 2, category: visit.kind === 'scheduled' ? 'Visita agendada' : 'Visita espontânea',
+    title: visit.status === 'entered' ? 'Chegada registrada' : 'Visita autorizada',
+    intro: 'Veja o destino e o caminho a partir da recepção.',
+    content: `<div class="route" style="--route:${color}">
+      <div class="route-destination"><span>${escapeHtml(service.destination)}</span><strong>${escapeHtml(service.room)}</strong>
+        <small>Sinalização ${escapeHtml(service.colorLabel.toLowerCase())}</small></div>
+      <ol>${service.steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ol>
+    </div><p class="note">Rota ilustrativa. Se precisar de apoio, procure a recepção.</p>`,
     controls: action('Concluir', 'GO_HOME'),
   });
 }
 
 function declined() {
   return kioskPage({
-    category: 'Sem agendamento', title: 'Vamos ajudar no balcão',
-    intro: 'Procure a equipe da recepção. Ela vai orientar o próximo passo do seu atendimento.',
+    step: 1, category: 'Visita espontânea', title: 'Procure o balcão',
+    intro: 'A equipe da recepção pode orientar o próximo passo.',
     controls: action('Voltar ao início', 'GO_HOME'),
   });
 }
 
 function help() {
   return kioskPage({
-    category: 'Ajuda', title: 'Procure a recepção',
-    intro: 'A equipe pode confirmar sua visita e orientar um caminho acessível até o destino.',
+    category: 'Atendimento assistido', title: 'Procure a recepção',
+    intro: 'A equipe pode localizar seu convite ou ajudar a escolher um atendimento.',
     controls: action('Voltar ao início', 'GO_HOME'),
   });
 }
@@ -176,124 +186,135 @@ function showTime(value) {
 
 function queueActions(visit) {
   const { id, status } = visit;
-  if (status === 'pending' || status === 'notified') {
-    return (status === 'pending' ? action('Avisar setor', 'NOTIFY', 'secondary', id) : '')
+  if (decisionStatuses.has(status)) {
+    return (status === 'pending' ? action('Avisar setor', 'NOTIFY', '', id) : '')
       + action('Autorizar', 'APPROVE', 'primary', id)
-      + action('Não autorizar', 'DECLINE', 'secondary', id);
+      + action('Encaminhar ao balcão', 'DECLINE', 'decline', id);
   }
   if (status === 'approved') return action('Registrar entrada', 'ENTER', 'primary', id);
-  if (status === 'entered') return action('Registrar saída', 'FINISH', 'secondary', id);
+  if (status === 'entered') return action('Registrar saída', 'FINISH', '', id);
   return '';
 }
 
 function queueCard(visit) {
   const service = servicesById.get(visit.serviceId);
   const controls = queueActions(visit);
-  return `<li class="queue-card" data-visit="${escapeHtml(visit.id)}" tabindex="-1">
-    <div class="queue-card-header"><div>
-      <p class="queue-kind">${visit.kind === 'scheduled' ? 'Agendada' : 'Espontânea'}</p>
-      <h3>${escapeHtml(visit.name)}</h3>
-    </div><span class="status status-${escapeHtml(visit.status)}">${escapeHtml(statuses[visit.status])}</span></div>
-    <p class="queue-destination">${escapeHtml(service?.destination)} · ${escapeHtml(service?.room)}</p>
-    <p class="queue-time">Chegada ${showTime(visit.createdAt)}${visit.enteredAt == null ? '' : ` · Entrada ${showTime(visit.enteredAt)}`}${visit.finishedAt == null ? '' : ` · Saída ${showTime(visit.finishedAt)}`}</p>
-    ${controls ? `<div class="queue-actions">${controls}</div>` : ''}
+  const tone = {
+    approved: 'ok', entered: 'ok', declined: 'denied', finished: 'closed',
+  }[visit.status] ?? '';
+  const active = visit.id === state.activeId;
+  return `<li class="record ${active ? 'is-active' : ''}" data-visit="${escapeHtml(visit.id)}" tabindex="-1">
+    <div class="record-top"><div>
+      <p class="record-kind">${visit.kind === 'scheduled' ? 'Agendada' : 'Espontânea'}</p>
+      <p class="record-name">${escapeHtml(visit.name)}</p>
+    </div><span class="pill ${tone}">${escapeHtml(statuses[visit.status])}</span></div>
+    <p class="record-details">${escapeHtml(service?.label)} · ${escapeHtml(service?.room)} · ${showTime(visit.createdAt)}</p>
+    ${visit.enteredAt == null ? '' : `<p class="record-kind">Entrada ${showTime(visit.enteredAt)}${visit.finishedAt == null ? '' : ` · Saída ${showTime(visit.finishedAt)}`}</p>`}
+    ${controls ? `<div class="actions">${controls}</div>` : ''}
   </li>`;
 }
 
-function staff() {
-  const active = state.visits.filter(visit => !['finished', 'declined'].includes(visit.status));
-  const closed = state.visits.filter(visit => ['finished', 'declined'].includes(visit.status));
-  return `<section class="staff-head" aria-labelledby="screen-title">
-    <p class="eyebrow">Recepção</p>
-    <h1 id="screen-title" tabindex="-1">Painel de visitas</h1>
-    <p>Acompanhe chegadas e confirme o encaminhamento de cada visitante.</p>
-  </section>
-  <div class="staff-grid">
-    <section class="panel queue" aria-labelledby="queue-title">
-      <div class="queue-title"><h2 id="queue-title">Em atendimento</h2><span aria-label="${active.length} visitas em atendimento">${active.length}</span></div>
-      ${active.length ? `<ul class="queue-list">${active.map(queueCard).join('')}</ul>` : '<p class="empty-queue">Nenhuma visita em atendimento.</p>'}
-      ${closed.length ? `<h2 class="history-title">Visitas finalizadas</h2><ul class="queue-list">${closed.map(queueCard).join('')}</ul>` : ''}
-    </section>
-    <aside class="staff-aside" aria-label="Controles da demonstração">
-      <section class="panel invite" aria-labelledby="invite-title">
-        <h2 id="invite-title">Convite da demonstração</h2>
-        <p>Visita agendada previamente autorizada.</p>
-        <img src="./assets/qr-convite.png" width="144" height="144" alt="QR Code do convite de demonstração, com o código ${escapeHtml(DEMO_CODE)}">
-        <code>${escapeHtml(DEMO_CODE)}</code>
-      </section>
-      <section class="reset" aria-label="Reiniciar sessão">
-        ${confirmingReset
-          ? `<p>Encerrar a sessão e remover as visitas da demonstração?</p><div class="queue-actions">${action('Cancelar', 'CANCEL_RESET', 'secondary')}${action('Confirmar reinício', 'RESET', 'primary')}</div>`
-          : action('Reiniciar demonstração', 'ASK_RESET', 'link')}
-      </section>
-    </aside>
-  </div>`;
+function receptionPanel(inviteOpen) {
+  const pending = state.visits.filter(visit => decisionStatuses.has(visit.status)).length;
+  const visits = [...state.visits].reverse();
+  const open = visits.filter(visit => !finishedStatuses.has(visit.status));
+  const closed = visits.filter(visit => finishedStatuses.has(visit.status));
+  const first = open.findIndex(visit => visit.id === state.activeId);
+  if (first > 0) open.unshift(open.splice(first, 1)[0]);
+
+  return `<div class="queue-head"><h3 id="desk-title" tabindex="-1">Fila de visitas</h3>
+    <span class="count">${pending} ${pending === 1 ? 'pendente' : 'pendentes'}</span></div>
+  ${open.length ? `<ul class="queue" aria-label="Visitas em atendimento">${open.map(queueCard).join('')}</ul>` : '<p class="empty">As novas solicitações do totem aparecem aqui.</p>'}
+  <details class="invite"${inviteOpen ? ' open' : ''}>
+    <summary>Convite da visita agendada</summary>
+    <div class="invite-content">
+      <img src="./assets/qr-convite.png" width="80" height="80" alt="QR Code do convite de demonstração">
+      <div><code>${escapeHtml(DEMO_CODE)}</code>Use este código no totem.</div>
+    </div>
+  </details>
+  ${closed.length ? `<section class="history" aria-labelledby="history-title"><h3 id="history-title">Visitas finalizadas</h3>
+    <ul class="queue" aria-label="Visitas finalizadas">${closed.map(queueCard).join('')}</ul></section>` : ''}`;
 }
 
-function render(focus = '') {
-  app.innerHTML = mode === 'staff' ? staff() : kiosk();
-  document.querySelectorAll('[data-mode]').forEach(button => {
+function render({ reset = false } = {}) {
+  const inviteOpen = !reset && Boolean(reception.querySelector('.invite')?.open);
+  visitor.innerHTML = kiosk();
+  reception.innerHTML = receptionPanel(inviteOpen);
+}
+
+function setMode(next) {
+  mode = next;
+  boards.dataset.mode = mode;
+  visitor.closest('.board').hidden = mode === 'staff';
+  reception.closest('.board').hidden = mode === 'kiosk';
+  modes.querySelectorAll('button').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
   });
-  if (focus) app.querySelector(focus)?.focus();
 }
 
-function dispatch(type, params = {}) {
+function dispatch(type, params = {}, fromReception = false) {
   const previousScreen = state.screen;
   const previousVisit = state.visits.find(visit => visit.id === params.id);
   state = reducer(state, { ...params, type, now: Date.now() });
-  const nextVisit = state.visits.find(visit => visit.id === params.id);
   if (type === 'GO_HOME' || type === 'RESET') drafts = emptyDrafts();
-  if (type === 'RESET') confirmingReset = false;
+  render({ reset: type === 'RESET' });
 
-  if (mode === 'staff') {
-    if (nextVisit && nextVisit.status !== previousVisit?.status) {
-      announcement.textContent = statuses[nextVisit.status];
-    }
-    render();
-    const card = [...app.querySelectorAll('[data-visit]')].find(item => item.dataset.visit === String(params.id));
-    (card ?? app.querySelector('#screen-title'))?.focus();
+  if (type === 'RESET') {
+    announcement.textContent = 'Demonstração reiniciada.';
+    app.querySelector('[data-action="ASK_RESET"]').focus();
     return;
   }
 
-  if (state.error) announcement.textContent = state.error;
-  const focus = state.error ? (type === 'CHECK_IN' ? '#visit-code' : '#visitor-name')
-    : state.screen !== previousScreen ? '#screen-title' : '';
-  render(focus);
+  if (fromReception) {
+    const nextVisit = state.visits.find(visit => visit.id === params.id);
+    if (nextVisit && nextVisit.status !== previousVisit?.status) {
+      announcement.textContent = statuses[nextVisit.status];
+    }
+    const card = [...reception.querySelectorAll('[data-visit]')].find(item => item.dataset.visit === params.id);
+    (card ?? reception.querySelector('#desk-title')).focus({ preventScroll: !card });
+    return;
+  }
+
+  if (state.error) {
+    announcement.textContent = state.error;
+    visitor.querySelector(type === 'CHECK_IN' ? '#visit-code' : '#visitor-name')?.focus();
+  } else if (state.screen !== previousScreen) {
+    visitor.querySelector('#screen-title')?.focus();
+  }
 }
 
-document.querySelector('.mode-switch').addEventListener('click', event => {
+modes.addEventListener('click', event => {
   const button = event.target.closest('[data-mode]');
-  if (!button || button.dataset.mode === mode) return;
-  mode = button.dataset.mode;
-  confirmingReset = false;
-  render('#screen-title');
+  if (button) setMode(button.dataset.mode);
 });
 
 app.addEventListener('click', event => {
   const button = event.target.closest('[data-action]');
   if (!button) return;
   const { action: type, visitId } = button.dataset;
-  if (type === 'ASK_RESET' || type === 'CANCEL_RESET') {
-    confirmingReset = type === 'ASK_RESET';
-    render(confirmingReset ? '[data-action="CANCEL_RESET"]' : '[data-action="ASK_RESET"]');
-    return;
+  if (type === 'ASK_RESET') {
+    confirmation.hidden = false;
+    confirmation.querySelector('[data-action="CANCEL_RESET"]').focus();
+  } else if (type === 'CANCEL_RESET') {
+    confirmation.hidden = true;
+    app.querySelector('[data-action="ASK_RESET"]').focus();
+  } else {
+    confirmation.hidden = true;
+    dispatch(type, { id: visitId }, reception.contains(button));
   }
-  const visit = state.visits.find(item => String(item.id) === visitId);
-  dispatch(type, { id: visit?.id });
 });
 
-app.addEventListener('input', event => {
+visitor.addEventListener('input', event => {
   if (Object.hasOwn(drafts, event.target.name)) drafts[event.target.name] = event.target.value;
 });
 
-app.addEventListener('submit', event => {
+visitor.addEventListener('submit', event => {
   const { form } = event.target.dataset;
   if (!form) return;
   event.preventDefault();
   const fields = Object.fromEntries(new FormData(event.target));
-  if (form === 'walkin') dispatch('SUBMIT_WALKIN', fields);
-  if (form === 'scheduled') dispatch('CHECK_IN', fields);
+  dispatch(form === 'walkin' ? 'SUBMIT_WALKIN' : 'CHECK_IN', fields);
 });
 
+setMode(mode);
 render();
