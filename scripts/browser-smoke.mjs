@@ -124,14 +124,17 @@ try {
   const html = readFileSync(source, 'utf8');
   const harness = join(profile, 'smoke.html');
   writeFileSync(harness, html.replace('</body>', `<script type="module">(${scenario.toString()})();</script></body>`));
+  const captureOptions = process.platform === 'linux'
+    ? ['--disable-dev-shm-usage', '--timeout=6000']
+    : ['--virtual-time-budget=1200'];
   for (const size of ['1440,900', '1366,768', '768,1024', '412,888']) {
     const result = spawnSync(browser, [
-      '--headless=new', '--disable-background-networking', '--disable-extensions', '--disable-gpu',
+      '--headless', '--disable-background-networking', '--disable-extensions', '--disable-gpu',
       '--no-first-run', `--window-size=${size}`, `--user-data-dir=${join(profile, `profile-${size}`)}`,
-      '--virtual-time-budget=1200', '--dump-dom', pathToFileURL(resolve(harness)).href,
-    ], { encoding: 'utf8', timeout: 12_000, windowsHide: true });
+      ...captureOptions, '--dump-dom', pathToFileURL(resolve(harness)).href,
+    ], { encoding: 'utf8', timeout: 30_000, windowsHide: true });
     if (result.error || result.status !== 0) {
-      throw new Error(`Falha ao abrir ${browser} em ${size}: ${result.error?.message ?? result.stderr}`);
+      throw new Error(`Falha ao abrir ${browser} em ${size}: ${result.error?.message ?? `saída ${result.status}`}\n${result.stderr.trim()}`);
     }
     const dom = result.stdout;
     assert.match(dom.match(/<body[^>]*>/)?.[0] ?? '', /data-smoke="passed"/, dom.match(/<output id="smoke-error">[^<]*/)?.[0] ?? `A interface não concluiu o teste em ${size}.`);
