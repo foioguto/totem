@@ -9,7 +9,7 @@ const browser = process.env.SEBRAE_BROWSER || (existsSync(edge) ? edge : 'chromi
 const source = fileURLToPath(new URL('../dist/index.html', import.meta.url));
 const profile = mkdtempSync(join(dirname(source), '.browser-smoke-'));
 
-async function scenario() {
+function scenario() {
   const query = selector => {
     const element = document.querySelector(selector);
     if (!element) throw new Error(`Controle ausente: ${selector}`);
@@ -72,8 +72,8 @@ async function scenario() {
     click('.invite summary');
     const qr = query('.invite img');
     if (!qr.src.startsWith('data:image/png;base64,')) throw new Error('Imagem do QR não está embutida');
-    await qr.decode();
-    if (!qr.naturalWidth) throw new Error('Imagem do QR não foi decodificada');
+    const loadedQr = query('#smoke-qr-asset');
+    if (qr.src !== loadedQr.src || !loadedQr.naturalWidth) throw new Error('Imagem do QR não foi carregada');
     expectText('.invite code', 'SC-2026');
 
     mode('kiosk');
@@ -123,7 +123,13 @@ async function scenario() {
 try {
   const html = readFileSync(source, 'utf8');
   const harness = join(profile, 'smoke.html');
-  writeFileSync(harness, html.replace('</body>', `<script type="module">(${scenario.toString()})();</script></body>`));
+  const qrUrl = html.match(/data:image\/png;base64,[A-Za-z0-9+/=]+/)?.[0];
+  assert.ok(qrUrl, 'O HTML deve incluir a imagem do convite');
+  // Eagerly load the same QR and finish all assertions before the browser captures the DOM.
+  writeFileSync(harness, html.replace('</body>', () => `
+    <img id="smoke-qr-asset" src="${qrUrl}" alt="" hidden>
+    <script type="module">window.addEventListener('load', ${scenario.toString()}, { once: true });</script>
+    </body>`));
   const captureOptions = process.platform === 'linux'
     ? ['--disable-dev-shm-usage', '--timeout=6000']
     : ['--virtual-time-budget=1200'];
